@@ -31,6 +31,17 @@ public class CTRMapPluginInterface implements JExtensionReceiver<ICTRMapPlugin> 
 		this.cm = cm;
 	}
 
+	/**
+	 * Returns the live editor instance that owns this plugin interface.
+	 * Plugins that provide automation must operate on this instance instead of
+	 * opening a second copy of the project behind the UI's back.
+	 *
+	 * @return the active CTRMap editor
+	 */
+	public CTRMap getCTRMap() {
+		return cm;
+	}
+
 	void registAllUI() {
 		for (ICTRMapPlugin p : extMgr.getLoadedExtensions()) {
 			registNewPluginUI(p);
