@@ -16,6 +16,21 @@ For documentation about plug-in development, consult the JavaDoc of their respec
 - For CreativeStudio: `ctrmap.creativestudio.ngcs.rtldr.INGCSPlugin|NGCSJulietIface`
 - For the Launcher: `ctrmap.Launc.IPlugin|JulietInterface`
 
+## Headless project tooling
+
+CTRMap projects and Nintendo DS ROM exports can be automated without creating
+Swing windows:
+
+- `CTRMapProject.openHeadless(path)` loads and validates a `.cmproj`, reporting
+  failures with `IOException` instead of dialogs.
+- `CTRMapProject.closeHeadless()` releases VFS resources without rewriting the
+  project configuration.
+- `NDSROMExporter.exportROM(vfsRoot, outputFile)` merges the base and overlay
+  filesystems, including modified archive members, and builds an `.nds` ROM.
+
+The CTRMapV repository provides the `Gen5Cli` command-line entry point that uses
+these APIs for Generation V projects.
+
 ## License
 
 CTRMap is licensed under GPLv3, however, due to its inherent affiliation with ROM hacking, it's not strictly free software: everything that it's used for shall hereby be subject to the [CFRU](https://github.com/Skeli789/Complete-Fire-Red-Upgrade) clause, which I've taken the liberty of copying right here for everyone's convenience. Note that this is by no means a legal requirement, and even if it was, I wouldn't care to enforce it, just keep in mind that breaking it isn't exactly the nicest way of saying thanks to someone who spent several years programming this software in their free time for your own enjoyment.

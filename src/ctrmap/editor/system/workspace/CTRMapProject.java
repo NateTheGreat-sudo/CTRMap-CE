@@ -17,6 +17,7 @@ import xstandard.fs.FSUtil;
 import xstandard.io.base.impl.access.MemoryStream;
 import xstandard.thread.ThreadingUtils;
 import java.awt.event.ActionEvent;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,7 +27,7 @@ public class CTRMapProject {
 
 	public static final ExtensionFilter EXT_FILTER = new ExtensionFilter("CTRMap Project", "*.cmproj");
 
-	private static final MsgTxt errorResource = new MsgTxt(CTRMapResources.ACCESSOR.getStream("message/project_loader_errors.msgtxt"));
+	private static volatile MsgTxt errorResource;
 
 	private static final String PRJ_USRDIR_KEY = "UserDataPath";
 	private static final String VFS_OVFS_KEY = "VFSOverlay";
@@ -67,10 +68,50 @@ public class CTRMapProject {
 		this(prjFilePath);
 		readProjectData(man);
 	}
+
+	/**
+	 * Opens and validates a project without creating any Swing UI.
+	 *
+	 * @param prjFilePath Path to the .cmproj file.
+	 * @return The loaded project.
+	 * @throws IOException If the project is missing, invalid or unsupported.
+	 */
+	public static CTRMapProject openHeadless(String prjFilePath) throws IOException {
+		CTRMapProject project = new CTRMapProject(prjFilePath);
+		List<String> errors = new ArrayList<>();
+		if (!project.readProjectData(errors::add)) {
+			project.closeHeadless();
+			throw new IOException(String.join(System.lineSeparator(), errors));
+		}
+		return project;
+	}
+
+	private static MsgTxt getErrorResource() {
+		if (errorResource == null) {
+			synchronized (CTRMapProject.class) {
+				if (errorResource == null) {
+					CTRMapResources.load();
+					errorResource = new MsgTxt(CTRMapResources.ACCESSOR.getStream("message/project_loader_errors.msgtxt"));
+				}
+			}
+		}
+		return errorResource;
+	}
 	
 	public void free() {
 		saveProjectData();
-		wsfs.free();
+		closeHeadless();
+	}
+
+	/**
+	 * Releases VFS resources without changing the project configuration. This is
+	 * intended for read-only and command-line tooling.
+	 */
+	public void closeHeadless() {
+		if (wsfs != null) {
+			wsfs.free();
+			wsfs = null;
+		}
 	}
 
 	public FSFile getBackupRoot() {
@@ -82,9 +123,13 @@ public class CTRMapProject {
 	}
 
 	public final void readProjectData(ProjectManager man) {
+		readProjectData(man::raiseLoadError);
+	}
+
+	private boolean readProjectData(ProjectLoadErrorHandler errors) {
 		if (!prjCfgFile.exists()) {
-			man.raiseLoadError(errorResource.getLineForName("no_file"));
-			return;
+			errors.raiseLoadError(getErrorResource().getLineForName("no_file"));
+			return false;
 		}
 
 		FSFile prjCfgParent = prjCfgFile.getParent();
@@ -96,8 +141,8 @@ public class CTRMapProject {
 		openTimestamp = System.currentTimeMillis();
 
 		if (!prjCfg.root.hasChildren(PRJ_USRDIR_KEY, VFS_BASEFS_KEY, VFS_OVFS_KEY)) {
-			man.raiseLoadError(errorResource.getLineForName("bad_file"));
-			return;
+			errors.raiseLoadError(getErrorResource().getLineForName("bad_file"));
+			return false;
 		}
 
 		usrdir = new DiskFile(getAttribute(PRJ_USRDIR_KEY));
@@ -119,18 +164,18 @@ public class CTRMapProject {
 		);
 
 		if (!usrdir.exists()) {
-			man.raiseLoadError(errorResource.getLineForName("no_usrdir"));
-			return;
+			errors.raiseLoadError(getErrorResource().getLineForName("no_usrdir"));
+			return false;
 		}
 
 		if (!wsfs.vfs.getBaseFSRoot().exists()) {
-			man.raiseLoadError(errorResource.getLineForName("no_basefs"));
-			return;
+			errors.raiseLoadError(getErrorResource().getLineForName("no_basefs"));
+			return false;
 		}
 
 		if (!wsfs.vfs.getOvFSRoot().exists()) {
-			man.raiseLoadError(errorResource.getLineForName("no_ovfs"));
-			return;
+			errors.raiseLoadError(getErrorResource().getLineForName("no_ovfs"));
+			return false;
 		}
 
 		GameInfo.SubGame subGame = GameDetector.detectSubGame(wsfs.vfs.getBaseFSRoot());
@@ -157,17 +202,17 @@ public class CTRMapProject {
 				}
 			}
 
-			StringBuilder errors = new StringBuilder(errorResource.getLineForName("bad_game"));
+			StringBuilder errorMessage = new StringBuilder(getErrorResource().getLineForName("bad_game"));
 			for (String err : details) {
-				errors.append("\n");
-				errors.append(err);
+				errorMessage.append("\n");
+				errorMessage.append(err);
 			}
 			if (game != null) {
-				errors.append("Detected game: ").append(game);
+				errorMessage.append("Detected game: ").append(game);
 			}
 
-			man.raiseLoadError(errors.toString());
-			return;
+			errors.raiseLoadError(errorMessage.toString());
+			return false;
 		}
 		userData = new UserData(usrdir);
 		gameInfo = new GameInfo.DefaultGameManager(game, subGame);
@@ -176,6 +221,12 @@ public class CTRMapProject {
 		} else {
 			wsfs.setWildCardManager(FSWildCardManagerCTR.INSTANCE);
 		}
+		return true;
+	}
+
+	@FunctionalInterface
+	private interface ProjectLoadErrorHandler {
+		void raiseLoadError(String message);
 	}
 
 	public final String getAttribute(String key) {
